@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Gravity Flip — built from one prompt on make.fun</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #1a0a2e; height: 100%; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; font-family: system-ui, sans-serif; }
+  #wrap { position: relative; width: min(100vw, 56.25vh); aspect-ratio: 9 / 16; max-height: 100vh; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: pointer; }
+  #hint {
+    position: absolute; left: 0; right: 0; bottom: 4%;
+    text-align: center; color: rgba(255,255,255,.75);
+    font-size: clamp(13px, 2.4vh, 20px); letter-spacing: .04em;
+    pointer-events: none; text-shadow: 0 2px 8px rgba(0,0,0,.6);
+  }
+  #start {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px;
+    background: rgba(26,10,46,.72); color: #fff; text-align: center; padding: 24px;
+  }
+  #start h1 { margin: 0; font-size: clamp(34px, 7vh, 64px); letter-spacing: .02em; }
+  #start p { margin: 0; max-width: 34ch; line-height: 1.5; color: rgba(255,255,255,.85); font-size: clamp(15px, 2.6vh, 22px); }
+  #start button {
+    font: inherit; font-weight: 700; font-size: clamp(18px, 3vh, 26px);
+    color: #1a0a2e; background: #ffdc50; border: 0; border-radius: 999px;
+    padding: 14px 42px; cursor: pointer; box-shadow: 0 8px 30px rgba(255,220,80,.5);
+  }
+  #start button:hover { background: #ffe98a; }
+  #start small { color: rgba(255,255,255,.6); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1080" height="1920" title="Gravity Flip — flip gravity, dodge the spikes"></canvas>
+  <div id="hint">SPACE / ↑ / TAP to flip gravity &nbsp;·&nbsp; dodge spikes, grab bolts, mind the mines</div>
+  <div id="start">
+    <h1>🤖 GRAVITY FLIP</h1>
+    <p>One prompt. One game. A little robot runs on the floor — or the ceiling. Flip gravity to dodge the spikes, grab the bolts, and mind the mines floating in between. 45 seconds, 3 hearts.</p>
+    <p style="font-style: italic; color: rgba(255,220,80,.9);">“Build me a tiny browser game: a robot that runs and flips gravity to dodge the spikes. 45 seconds. Go.”</p>
+    <button id="play">PLAY</button>
+    <small>Bolts 10 pts · golden bolts 25 · a spike or mine costs 1 heart</small>
+    <small>Built from one prompt by an AI agent for make.fun</small>
+  </div>
+</div>
+<script src="game-logic.js"></script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+  var startEl = document.getElementById('start');
+  var hintEl = document.getElementById('hint');
+  var game = GravityFlip.createGame(7);
+  var flipQueued = false;
+  var running = false;
+  var last = 0;
+
+  function rgba(c) {
+    return c.length > 3
+      ? 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + c[3] + ')'
+      : 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
+  }
+
+  // Canvas adapter for the shared draw(): same calls the video renderer makes.
+  var P = {
+    bg: function () {
+      var g = ctx.createLinearGradient(0, 0, 0, 1920);
+      g.addColorStop(0, '#1a0a2e');
+      g.addColorStop(0.5, '#3a184a');
+      g.addColorStop(1, '#782e50');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 1080, 1920);
+    },
+    circle: function (cx, cy, r, c) { ctx.fillStyle = rgba(c); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill(); },
+    rect: function (x, y, w, h, c) { ctx.fillStyle = rgba(c); ctx.fillRect(x, y, w, h); },
+    poly: function (pts, c) {
+      ctx.fillStyle = rgba(c); ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.closePath(); ctx.fill();
+    },
+    text: function (str, x, y, px, c, align) {
+      ctx.fillStyle = rgba(c);
+      ctx.font = '700 ' + px + 'px system-ui, sans-serif';
+      ctx.textAlign = align || 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(str, x, y);
+    }
+  };
+
+  function frame(t) {
+    if (!running) return;
+    var dt = Math.min((t - last) / 1000 || 0, 0.05);
+    last = t;
+    var input = flipQueued ? { flip: true } : null;
+    flipQueued = false;
+    GravityFlip.step(game, input, dt);
+    ctx.clearRect(0, 0, 1080, 1920);
+    GravityFlip.draw(game, P);
+    if (game.over) {
+      running = false;
+      hintEl.textContent = 'Final score: ' + game.score + ' — refresh to play again';
+      return;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function queueFlip() { flipQueued = true; }
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' || e.key === 'ArrowUp' || e.key === 'w') {
+      e.preventDefault();
+      queueFlip();
+    }
+  });
+  canvas.addEventListener('pointerdown', queueFlip);
+
+  document.getElementById('play').addEventListener('click', function () {
+    startEl.style.display = 'none';
+    running = true;
+    last = performance.now();
+    requestAnimationFrame(frame);
+  });
+
+  // Idle attract screen behind the start overlay.
+  GravityFlip.draw(game, P);
+})();
+</script>
+</body>
+</html>
